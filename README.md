@@ -1,6 +1,6 @@
-﻿# Big Data â€“ Individual Assignments: Matrix Multiplication
+﻿# Big Data – Individual Assignments: Matrix Multiplication
 
-Grado en Ciencia e IngenierÃ­a de Datos Â· Universidad de Las Palmas de Gran Canaria Â· 2026-2027
+Grado en Ciencia e Ingeniería de Datos · Universidad de Las Palmas de Gran Canaria · 2026-2027
 
 | Assignment | Topic | Folder |
 |---|---|---|

@@ -1,0 +1,100 @@
+{
+  "date": "2026-11-28T18:55:15",
+  "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+  "physical_cores": 16,
+  "logical_processors": 22,
+  "ram_gib": 15.4,
+  "os": "Windows 11 (10.0.26200)",
+  "python": "3.13.0",
+  "numpy": "2.2.6",
+  "dask": "2026.11.0",
+  "distributed": "2026.11.0",
+  "gcc": "gcc (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r1) 16.2.0",
+  "environment": "single machine: local Dask cluster, workers communicate through TCP on localhost",
+  "worker_cpus": [
+    12,
+    0,
+    10,
+    14,
+    16,
+    18,
+    13,
+    1,
+    11,
+    15,
+    17,
+    19
+  ],
+  "client_cpus": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "config": {
+    "seed": 42,
+    "data_dir": "~/matmul_data/assignment2",
+    "inputs": "Dense inputs of Assignments 1-3: numpy.random.default_rng(42 + n), A then B, uniform float64 in [0, 1)",
+    "sizes": [
+      2048,
+      4096
+    ],
+    "workers": [
+      1,
+      2,
+      4,
+      6,
+      8,
+      12
+    ],
+    "panels": 8,
+    "block": 64,
+    "threads_per_worker": 1,
+    "baselines": {
+      "description": "Assignment 3 binary, measured in the same session",
+      "parallel_threads": [
+        6,
+        22
+      ]
+    },
+    "correctness": {
+      "sizes": [
+        1,
+        7,
+        100,
+        129,
+        300
+      ],
+      "panels": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "workers": [
+        1,
+        2,
+        4
+      ]
+    },
+    "reps": 5,
+    "warmups": 1,
+    "time_limit_s": 600,
+    "memory_budget_mb": 8192,
+    "c_flags": [
+      "-O2",
+      "-std=c11"
+    ],
+    "require_ac_power": true,
+    "cooldown_s": 15,
+    "order_seed": 2026,
+    "tolerance": {
+      "rtol": 1e-12,
+      "atol": 1e-12
+    }
+  }
+}

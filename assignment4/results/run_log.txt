@@ -1,0 +1,20 @@
+﻿ 0 dist n=2048 count=12 median=   1.389 s {'setup_s': 4.726, 'worker_peak_max_mb': 110.7, 'worker_peak_sum_mb': 1272.3, 'client_rss_mb': 399.4}
+ 1 dist n=2048 count= 4 median=   1.231 s {'setup_s': 3.64, 'worker_peak_max_mb': 130.5, 'worker_peak_sum_mb': 517.7, 'client_rss_mb': 401.1}
+ 2 dist n=2048 count= 1 median=   2.592 s {'setup_s': 2.042, 'worker_peak_max_mb': 169.7, 'worker_peak_sum_mb': 169.7, 'client_rss_mb': 405.0}
+ 3 dist n=2048 count= 2 median=   1.581 s {'setup_s': 3.186, 'worker_peak_max_mb': 148.9, 'worker_peak_sum_mb': 292.8, 'client_rss_mb': 404.7}
+ 4 seq  n=4096 count= 1 median=  14.309 s {}
+ 5 dist n=2048 count= 8 median=   1.369 s {'setup_s': 3.834, 'worker_peak_max_mb': 120.0, 'worker_peak_sum_mb': 910.4, 'client_rss_mb': 407.2}
+ 6 dist n=4096 count=12 median=   8.804 s {'setup_s': 5.562, 'worker_peak_max_mb': 221.4, 'worker_peak_sum_mb': 2370.3, 'client_rss_mb': 413.5}
+ 7 dist n=4096 count= 2 median=   9.740 s {'setup_s': 2.943, 'worker_peak_max_mb': 305.6, 'worker_peak_sum_mb': 606.4, 'client_rss_mb': 415.9}
+ 8 par  n=4096 count= 6 median=   5.223 s {}
+ 9 dist n=4096 count= 1 median=  13.840 s {'setup_s': 2.726, 'worker_peak_max_mb': 460.5, 'worker_peak_sum_mb': 460.5, 'client_rss_mb': 419.2}
+10 dist n=4096 count= 4 median=   7.107 s {'setup_s': 3.427, 'worker_peak_max_mb': 297.1, 'worker_peak_sum_mb': 1146.0, 'client_rss_mb': 422.5}
+11 seq  n=2048 count= 1 median=   2.530 s {}
+12 dist n=4096 count= 6 median=   7.724 s {'setup_s': 3.903, 'worker_peak_max_mb': 274.7, 'worker_peak_sum_mb': 1571.5, 'client_rss_mb': 419.8}
+13 par  n=2048 count=22 median=   0.609 s {}
+14 par  n=2048 count= 6 median=   0.671 s {}
+15 par  n=4096 count=22 median=   4.695 s {}
+16 dist n=4096 count= 8 median=   8.658 s {'setup_s': 4.335, 'worker_peak_max_mb': 236.1, 'worker_peak_sum_mb': 1823.7, 'client_rss_mb': 420.3}
+17 dist n=2048 count= 6 median=   1.171 s {'setup_s': 3.471, 'worker_peak_max_mb': 125.6, 'worker_peak_sum_mb': 735.5, 'client_rss_mb': 421.8}
+
+Results saved in C:\Users\alvar\OneDrive\Escritorio\Universidad\BigData\MatrixMultiplication\assignment4\results

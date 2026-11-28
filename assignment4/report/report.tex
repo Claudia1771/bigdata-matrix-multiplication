@@ -1,0 +1,591 @@
+\documentclass[12pt,a4paper]{report}
+
+% -------------------------------------------------
+% PACKAGES
+% -------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\captionsetup[figure]{position=bottom}
+\captionsetup[table]{position=top}
+\usepackage{subcaption}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{tocloft}
+\usepackage{hyperref}
+\usepackage[nameinlink, noabbrev]{cleveref}
+
+% -------------------------------------------------
+% PAGE FORMAT
+% -------------------------------------------------
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+\setstretch{1.2}
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+\raggedbottom
+\setlength{\emergencystretch}{3em}
+\sloppy
+\setlist[itemize]{noitemsep, topsep=3pt}
+\setlist[enumerate]{noitemsep, topsep=3pt}
+\graphicspath{{figures/}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=cyan,
+  citecolor=blue
+}
+
+% Algorithms
+\makeatletter
+\setlength{\ALG@thistlm}{\leftmargin}
+\makeatother
+
+% -------------------------------------------------
+% TITLE FORMAT
+% -------------------------------------------------
+\titleformat{\chapter}[hang]
+  {\normalfont\huge\bfseries}
+  {\thechapter.}{1em}{}
+\titlespacing*{\chapter}{0pt}{-10pt}{10pt}
+
+\titleformat{\section}
+  {\normalfont\bfseries\large}{\thesection.}{0.5em}{}
+
+\titleformat{\subsection}
+  {\normalfont\bfseries\normalsize}{\thesubsection.}{0.5em}{}
+
+% -------------------------------------------------
+% TABLE OF CONTENTS
+% -------------------------------------------------
+\renewcommand{\cftbeforetoctitleskip}{-1em}
+\renewcommand{\cftaftertoctitleskip}{1em}
+\setlength{\cftchapindent}{0pt}
+\setlength{\cftsecindent}{1.5em}
+\setlength{\cftsubsecindent}{3em}
+\setlength{\cftsubsubsecindent}{4.5em}
+\renewcommand{\cftdotsep}{1}
+\addto\captionsenglish{\renewcommand{\bibname}{References}}
+
+\begin{document}
+% -------------------------------------------------
+% COVER PAGE
+% -------------------------------------------------
+\begin{titlepage}
+    \centering
+    \includegraphics[width=0.35\textwidth]{logo_ulpgc.png} \\[0.8cm]
+
+    {\huge \textbf{Big Data}} \\[0.3cm]
+    {\Large Degree in Data Science and Engineering} \\[0.2cm]
+    {\large School of Computer Engineering} \\[0.2cm]
+    {\large Academic year 2026--2027} \\[1cm]
+
+    \line(1,0){400} \\[4mm]
+    {\Huge \textbf{Individual Assignment 4}} \\[3mm]
+    {\LARGE Distributed Matrix Multiplication} \\[3mm]
+    {\large \textit{How does a distributed multiplication scale with the number of workers,\\and what does distribution cost?}} \\[4mm]
+    \line(1,0){400} \\[1cm]
+
+    {\large
+    \begin{tabular}{l}
+        \textbf{Name} \\
+        \midrule
+        Claudia Álvarez González \\
+    \end{tabular}} \\[1cm]
+
+    {\large \textbf{Repository:} \url{https://github.com/Claudia1771/bigdata-matrix-multiplication}} \\[2mm]
+    {\normalsize (folder \texttt{assignment4})}
+
+    \vfill
+
+    {\large \today}
+\end{titlepage}
+
+% -------------------------------------------------
+% INDEXES
+% -------------------------------------------------
+\pagenumbering{roman}
+\tableofcontents
+\newpage
+\listoffigures
+\newpage
+\listoftables
+\newpage
+\listofalgorithms
+\newpage
+\pagenumbering{arabic}
+
+% =================================================
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+% =================================================
+
+This study implements a distributed matrix multiplication with Dask and measures its strong scaling on a local
+cluster of 1 to 12 worker processes, each pinned to a core of one laptop and communicating through TCP. The matrices
+are split into 8 row and 8 column panels, and each of the 64 tasks computes one block of the result with the compiled
+blocked kernel of the previous assignments, so the result is bit-identical to the sequential method. Each
+multiplication was timed end to end and split into distribution, computation (including transfers between workers)
+and collection, together with the data moved and the memory of every worker; the sequential and shared-memory
+parallel versions of Assignment~3 were measured in the same session. The best speedup over one worker was only 2.2
+for $n = 2048$ (6 workers) and 1.9 for $n = 4096$ (4 workers), and adding more workers made the multiplication slower.
+With six cores, the distributed version was 1.5--1.7 times slower than the parallel version with six threads.
+Distributing the inputs and collecting the result took 5--17\% of the time for $n = 4096$ and 21--44\% for $n = 2048$,
+growing with the number of workers, while the data exchanged between workers grew to 1.1~GiB per multiplication.
+The main limit, however, was the computation itself: for the same work, the total kernel time of the tasks was 2.3--2.7
+times longer with six workers than with one, because the cores share the power budget and caches of one laptop. The
+memory of each worker decreased, but the total memory grew five-fold with 12 workers. These results describe the
+framework and process overheads on one machine; they do not measure a real network.
+
+% =================================================
+\chapter{Introduction and Objective}
+% =================================================
+
+Assignments 1--3 studied matrix multiplication on one process: sequentially, with cache-aware optimisations and with
+several threads that share the memory of one machine~\cite{a3}. When the data or the computation exceed one machine,
+the work must be distributed among workers that do not share memory and exchange data through messages. A distributed
+framework handles the partitioning of the data, the scheduling of tasks on the workers and the transfer of data
+between them~\cite{rocklin2015,zaharia2012}, but each of these steps has a cost that a shared-memory program does not
+pay.
+
+\section{Research question}
+
+\textit{How does a distributed matrix multiplication scale with the number of workers when the problem size is fixed
+(strong scaling), and how much of its time is spent distributing the data, computing and collecting the result,
+compared with the sequential and shared-memory parallel versions of Assignment~3?}
+
+The factors changed are the number of workers $w \in \{1, 2, 4, 6, 8, 12\}$ and the matrix size
+$n \in \{2048, 4096\}$. The outcomes are the end-to-end time and its phases, the speedup and efficiency, the data
+transferred and the memory of the workers.
+
+\section{Execution environment}
+
+The study uses a \textbf{single laptop}: the workers are separate processes of a local Dask cluster that do not share
+memory and communicate through TCP sockets on the same machine. As the assignment allows, this local execution can
+show the behaviour of the framework and the cost of processes, serialisation and data movement, but \textbf{it does not
+measure the performance of a network between machines or the memory capacity of several machines}. All results must
+be read with this limitation.
+
+\section{Hypotheses}
+
+Stated before running the experiment:
+\begin{enumerate}[label=\textbf{H\arabic*.}]
+  \item Strong scaling is sublinear, because distributing the inputs and collecting the result are done by a single
+  client process and do not get faster with more workers.
+  \item With the same number of cores, the distributed version is slower than the shared-memory parallel version of
+  Assignment~3, because it copies and transfers data that threads simply share.
+  \item The fraction of time spent moving data grows with the number of workers and is smaller for larger matrices,
+  because the computation grows as $n^3$ while the data grows as $n^2$.
+  \item The memory of each worker decreases with more workers, but the total memory grows, because the panels are
+  replicated on the workers that need them.
+\end{enumerate}
+
+% =================================================
+\chapter{Background}
+% =================================================
+
+\section{Distributed matrix multiplication}
+
+To multiply matrices on workers that do not share memory, the matrices are divided into blocks and each worker
+computes some blocks of $C$ from the blocks of $A$ and $B$ it receives. The most common scheme for large clusters is
+SUMMA, which arranges the workers in a two-dimensional grid and broadcasts panels of $A$ and $B$ along its rows and
+columns~\cite{vandegeijn1997}. This study uses the simpler block-panel decomposition shown in \Cref{alg:dist}: $A$ is
+divided into $q$ row panels $A_i$ and $B$ into $q$ column panels $B_j$, and each of the $q^2$ tasks computes one block
+$C_{ij} = A_i B_j$ independently. Each block of $C$ is written by exactly one task, so no synchronisation is needed;
+the cost is that every panel must be sent to every worker that runs a task needing it.
+
+\begin{algorithm}[H]
+\caption{Block-panel distributed multiplication with $q$ panels}
+\label{alg:dist}
+\begin{algorithmic}[1]
+\Require $A, B \in \mathbb{R}^{n \times n}$ on the client; a cluster of $w$ workers
+\State split $A$ into row panels $A_0, \dots, A_{q-1}$ and $B$ into column panels $B_0, \dots, B_{q-1}$
+\State \textbf{distribute:} send every panel to one worker (round-robin)
+\ForAll{$(i, j) \in \{0, \dots, q-1\}^2$ \textbf{as independent tasks}}
+  \State the scheduler places the task on a worker and transfers $A_i$ and $B_j$ there if needed
+  \State $C_{ij} \gets A_i B_j$ \Comment{blocked kernel of Assignments 2--3}
+\EndFor
+\State \textbf{collect:} gather all $C_{ij}$ to the client and assemble $C$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Dask}
+
+Dask is a Python library for parallel and distributed computing that represents a computation as a graph of tasks and
+executes it with a dynamic scheduler on a cluster of workers~\cite{rocklin2015}. A client sends data to the workers
+(\texttt{scatter}), submits tasks (\texttt{submit}) and retrieves results (\texttt{gather}); the scheduler decides on
+which worker each task runs, preferring workers that already hold its inputs, and the workers exchange the data they
+need directly. Data sent between processes must be serialised; NumPy arrays are transferred as raw memory buffers.
+
+\section{Strong scaling}
+
+In strong scaling the problem size is fixed while the resources grow; the speedup over one worker is
+$S_w = T_1 / T_w$ and the efficiency $E_w = S_w / w$. The parts of the work that do not scale with the number of
+workers, such as sending the inputs from one client and collecting the result, limit the speedup as described by
+Amdahl's law~\cite{amdahl1967}. Weak scaling, in which the work grows with the resources, is not studied here.
+
+% =================================================
+\chapter{Methodology}
+\label{chap:method}
+% =================================================
+
+\section{Implementation}
+
+The distributed multiplication is in \texttt{scripts/dist\_matmul.py} and follows \Cref{alg:dist} with $q = 8$ panels,
+i.e.\ 16 panels and 64 tasks. Every task calls the compiled blocked kernel of Assignments~2--3
+(\texttt{src/panel\_kernel.c}, \texttt{gcc -O2}, block $64\times64$) through \texttt{ctypes}, so the arithmetic is the
+same as in the sequential and parallel versions. Each worker is a separate process with one thread. The local cluster
+is created with \texttt{LocalCluster(processes=True, threads\_per\_worker=1)}; the client, the scheduler and the
+workers communicate through TCP on localhost.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Distribution of the computation for $q = 8$.}
+\label{tab:design}
+\begin{tabular}{p{2.6cm}p{11.8cm}}
+\toprule
+\textbf{Step} & \textbf{What happens} \\
+\midrule
+Partitioning & $A$ in 8 row panels ($n/8 \times n$), $B$ in 8 column panels ($n \times n/8$), each 1/8 of a matrix \\
+Distribution & \texttt{client.scatter} sends the 16 panels to the workers, round-robin (2 matrices of data) \\
+Computation & 64 tasks; task $(i,j)$ computes $C_{ij}$ on the worker chosen by the scheduler; Dask transfers $A_i$ and $B_j$ between workers when needed \\
+Collection & \texttt{client.gather} returns the 64 blocks (1 matrix of data) and the client assembles $C$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Measurements and timer boundaries}
+
+For every multiplication the client records, with a monotonic timer:
+\begin{itemize}
+  \item \textbf{distribute}: from the start of the scatter until all panels are stored on the workers;
+  \item \textbf{compute}: from the submission of the tasks until all have finished; it includes the transfers of
+  panels between workers, which overlap with the computation of other tasks and cannot be separated from it;
+  \item \textbf{collect}: the gather of the blocks and the assembly of $C$;
+  \item \textbf{end-to-end} = distribute + compute + collect; the three phases do not overlap.
+\end{itemize}
+Reading the input files and starting the cluster are outside the end-to-end time; the cluster start-up is recorded
+separately for every configuration. The data volumes are the sizes of the scattered panels and gathered blocks and the
+bytes each worker received from other workers, read from the Dask transfer log; the summed time spent inside the
+kernel by all tasks is also recorded. Memory is the peak working set of every worker process.
+
+\section{Baselines}
+
+The sequential method and the parallel method of Assignment~3 (with 6 and 22 threads) are measured again in the same
+session, with the same affinity masks as in Assignment~3. Their timer covers only the multiplication; the distributed
+end-to-end time additionally includes the data movement, which is precisely the cost of distribution.
+
+\section{Placement, protocol and environment}
+
+Worker $k$ is pinned to its own logical processor of a performance core, in the order of the affinity plan of
+Assignment~3 (12, 0, 10, 14, 16, 18, then the hyper-thread siblings 13, 1, 11, 15, 17, 19), so that up to six workers
+have a physical performance core each. The client process, which scatters, gathers and assembles, is pinned to the
+efficient cores 2--9. The 18 configurations (12 distributed and 6 baselines) run in a random order (seed 2026), each
+after an idle period of 15~s, with one warm-up and five measured repetitions; medians and interquartile ranges are
+reported~\cite{hoefler2015}. The harness refuses to start on battery and records the power state of every
+configuration. Inputs are the dense matrices of Assignments~1--3. Before benchmarking, \texttt{verify.py} ran 79 tests:
+known products and random matrices of sizes 1--300 with 1--4 panels (including sizes not divisible by the number of
+panels) on 1, 2 and 4 workers, compared with \texttt{numpy.matmul} ($\mathrm{rtol} = \mathrm{atol} = 10^{-12}$) and bit
+by bit with the sequential kernel, plus a bitwise comparison with the output of the Assignment~3 program. All passed.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Hardware and software environment of the reported run.}
+\label{tab:env}
+\begin{tabular}{lp{10.5cm}}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+Machine & One laptop: Intel Core Ultra 7 155H (6 P-cores with 2 threads, 8 E-cores, 2 LP E-cores), 16~GB RAM \\
+Operating system & Windows 11, \textit{Best performance} power mode, on AC power \\
+Framework & Dask / Distributed 2026.11.0, local cluster, TCP on localhost, 1 thread per worker \\
+Python & 3.13.0, NumPy 2.2.6 \\
+Kernel & GCC 16.2.0 (MinGW-w64), \texttt{-O2 -std=c11}, shared library called with \texttt{ctypes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =================================================
+\chapter{Results}
+\label{chap:results}
+% =================================================
+
+All values come from \texttt{results/raw\_measurements.csv}, \texttt{runs.csv} and \texttt{summary.csv}, produced by
+\texttt{analyze.py}; times are medians of five repetitions. All 18 configurations ran on AC power, and every
+repetition of every method produced the same checksum for a given $n$.
+
+\section{End-to-end time and comparison with the other versions}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Median end-to-end time (s) of the distributed multiplication and of the Assignment~3 versions measured in the
+same session, and speedups of the distributed version over one worker and over the sequential method.}
+\label{tab:time}
+\begin{tabular}{l rrrr}
+\toprule
+ & \multicolumn{2}{c}{$n = 2048$} & \multicolumn{2}{c}{$n = 4096$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Configuration & time (s) & $S$ vs 1 worker & time (s) & $S$ vs 1 worker \\
+\midrule
+Sequential (A3) & 2.530 & -- & 14.31 & -- \\
+Parallel A3, 6 threads & 0.671 & -- & 5.223 & -- \\
+Parallel A3, 22 threads & 0.609 & -- & 4.695 & -- \\
+\addlinespace
+Distributed, 1 worker & 2.592 & 1.00 & 13.84 & 1.00 \\
+Distributed, 2 workers & 1.581 & 1.64 & 9.740 & 1.42 \\
+Distributed, 4 workers & 1.231 & 2.11 & \textbf{7.107} & \textbf{1.95} \\
+Distributed, 6 workers & \textbf{1.171} & \textbf{2.21} & 7.724 & 1.79 \\
+Distributed, 8 workers & 1.369 & 1.89 & 8.658 & 1.60 \\
+Distributed, 12 workers & 1.389 & 1.87 & 8.804 & 1.57 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth]{fig1_time.png}
+\caption{Median end-to-end time of the distributed multiplication versus workers (bars: IQR), with the sequential
+(dotted) and parallel (dashed) versions of Assignment~3 measured in the same session.}
+\label{fig:time}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig2_scaling.png}
+\caption{Strong scaling: (a) speedup over one worker and (b) efficiency.}
+\label{fig:scaling}
+\end{figure}
+
+With one worker, the distributed version took about the same time as the sequential method (2.59 against 2.53~s and
+13.84 against 14.31~s), so running the computation through Dask in another process costs little in itself. The speedup
+over one worker reached its maximum at 6 workers for $n = 2048$ (2.21, efficiency 0.37) and at 4 workers for
+$n = 4096$ (1.95, efficiency 0.49); with 8 and 12 workers, which use the second hardware thread of the performance
+cores, the time increased again (\Cref{tab:time}, \Cref{fig:time,fig:scaling}). The best distributed time was 1.75
+times ($n = 2048$) and 1.36 times ($n = 4096$) the time of the parallel version with six threads; with six workers it
+was 1.75 and 1.48 times. The IQR was below 11\% of the median in all distributed configurations. The absolute times of
+the baselines are higher than in Assignment~3 (for example 2.53 against 1.59~s for the sequential method with
+$n = 2048$); for this reason all comparisons in this report use only measurements from this session.
+
+\section{Phases}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig3_phases.png}
+\caption{Median time of each phase. Distribution and collection are done by the client; the computation phase
+includes the transfers of panels between workers.}
+\label{fig:phases}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Median time (s) of each phase, share of distribution and collection in the end-to-end time, and total kernel
+time of the 64 tasks relative to one worker (same work in every configuration).}
+\label{tab:phases}
+\begin{tabular}{rr rrr r r}
+\toprule
+$n$ & $w$ & distribute & compute & collect & dist.\ + coll. & kernel time vs $w = 1$ \\
+\midrule
+2048 & 1  & 0.105 & 1.758 & 0.498 & 23\% & 1.00 \\
+2048 & 2  & 0.112 & 1.260 & 0.215 & 21\% & 1.37 \\
+2048 & 4  & 0.129 & 0.857 & 0.240 & 30\% & 1.63 \\
+2048 & 6  & 0.136 & 0.801 & 0.217 & 30\% & 2.28 \\
+2048 & 8  & 0.160 & 1.008 & 0.190 & 26\% & 3.18 \\
+2048 & 12 & 0.269 & 0.947 & 0.338 & 44\% & 4.00 \\
+\addlinespace
+4096 & 1  & 0.331 & 13.10 & 0.384 & 5\%  & 1.00 \\
+4096 & 2  & 0.327 & 9.014 & 0.399 & 7\%  & 1.33 \\
+4096 & 4  & 0.360 & 6.330 & 0.340 & 10\% & 1.72 \\
+4096 & 6  & 0.642 & 6.474 & 0.636 & 17\% & 2.73 \\
+4096 & 8  & 0.645 & 7.376 & 0.532 & 14\% & 3.86 \\
+4096 & 12 & 0.663 & 7.108 & 0.685 & 15\% & 5.66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The computation phase dominates for $n = 4096$, while for $n = 2048$ distribution and collection already take
+21--44\% of the end-to-end time (\Cref{fig:phases}, \Cref{tab:phases}). Distribution time grew with the number of
+workers (from 0.33 to 0.66~s for $n = 4096$). The last column shows that the same 64 tasks needed in total 1.33--1.37 times
+more kernel time with two workers than with one, 2.3--2.7 times more with six and 4.0--5.7 times more with twelve. During
+the computation phase the workers spent 85--99\% of their time inside the kernel for $n = 4096$ and 58--95\% for
+$n = 2048$. The medians of the phases do not add up exactly to the median end-to-end time, because each median is taken
+separately.
+
+\section{Data transferred}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{fig4_data.png}
+\caption{Data moved per multiplication between the workers (Dask transfer log) and between the client and the
+workers (scattered panels plus gathered blocks).}
+\label{fig:data}
+\end{figure}
+
+The client always sends two matrices of panels and receives one matrix of blocks (96~MiB for $n = 2048$, 384~MiB for
+$n = 4096$). The data exchanged between workers is zero with one worker and grows with the number of workers, up to
+240~MiB ($n = 2048$) and 1.1~GiB ($n = 4096$) per multiplication with 12 workers (\Cref{fig:data}), i.e.\ about 8.6
+times the size of one input matrix for $n = 4096$: each panel is copied to every worker that runs a task needing it.
+
+\section{Memory}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{fig5_memory.png}
+\caption{Peak working set of the largest worker and of all workers together (dotted: three $n \times n$ matrices).}
+\label{fig:memory}
+\end{figure}
+
+The peak working set of the largest worker decreased from 460~MiB (1 worker) to 221~MiB (12 workers) for $n = 4096$,
+and from 170 to 111~MiB for $n = 2048$, but the total memory of all workers grew from 460~MiB to 2.3~GiB and from 170~MiB
+to 1.2~GiB (\Cref{fig:memory}). Every worker process also carries the Python interpreter and Dask, about 100~MiB.
+
+\section{Cluster start-up}
+
+Starting the local cluster took 2.0--2.7~s with one worker and 4.7--5.6~s with 12 workers. It is outside the
+end-to-end time, but it is comparable to one multiplication with $n = 2048$.
+
+% =================================================
+\chapter{Discussion}
+% =================================================
+
+\section{Why strong scaling stops so early (H1)}
+
+\textbf{H1 is supported}, and the scaling is even weaker than expected: the best speedup was about 2 and adding workers
+beyond 4--6 made the multiplication slower. Two causes appear in the data. The first one was expected: distribution and
+collection are done by the single client process and do not shrink with more workers; for $n = 2048$ with 12 workers
+they took 44\% of the time, and the cluster start-up adds several seconds more. By Amdahl's law~\cite{amdahl1967}, a
+non-parallel part of 20--30\% alone limits the speedup to 3--5. The second cause is stronger: the computation phase
+itself did not shrink, because the same tasks took 2.3--2.7 times more total kernel time with six workers than with
+one. Since the kernel is identical, this means each core computed more slowly when several worked at the same time,
+which agrees with Assignment~3, where the clock of a performance core fell from about 4~GHz to 2.2~GHz with six busy
+cores~\cite{a3}; the workers also compete for the shared L3 cache and memory, since each task reads two panels of
+16~MiB for $n = 4096$. With 8 and 12 workers, two workers share each physical performance core, which, as in
+Assignment~3, adds no computing capacity but adds more data movement.
+
+\section{Distributed versus shared memory (H2)}
+
+\textbf{H2 is supported.} With six cores, the distributed version was 1.5--1.75 times slower than the parallel version
+of Assignment~3. The threads of the parallel version read the same copy of $A$ and $B$ in shared memory, while the
+distributed version had to copy the panels to the workers, move them between workers and copy the result back, and
+every worker needed its own interpreter and buffers. On a single machine, distribution therefore only adds cost; its
+real benefit, which this setup cannot show, appears when a problem exceeds the memory or the cores of one machine.
+
+\section{Data movement and problem size (H3)}
+
+\textbf{H3 is supported.} The share of distribution and collection grew with the number of workers (from 21--23\% to 44\%
+for $n = 2048$ and from 5\% to 14--17\% for $n = 4096$), and it was much smaller for the larger matrix: the computation
+grows as $n^3$ while the data grows as $n^2$, so a four times larger computation per byte made the overhead relatively
+smaller. The data exchanged between workers also grew with the number of workers, up to nine copies of a matrix for
+$n = 4096$. These transfers happen inside the computation phase and overlap with the work of other tasks, so their cost
+could not be isolated; on a real network, where bandwidth is far lower than between processes of the same machine,
+they would weigh much more.
+
+\section{Memory (H4)}
+
+\textbf{H4 is supported.} Each worker needed less memory as the work was divided, but the total memory grew five-fold
+with 12 workers, because panels are replicated on several workers and every process has its own runtime. Distribution
+lets a problem use the memory of several machines, but it uses more memory in total.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Single machine.} All workers ran on one laptop and communicated through localhost; the results do not
+  measure network latency or bandwidth, nor the memory capacity of several machines. Workers on different machines
+  would not share a power budget, so their computation would scale better, but their transfers would be slower.
+  \item The transfers between workers overlap with computation, so their time is not measured separately; only their
+  volume is reported.
+  \item Only one partitioning ($8 \times 8$ panels) was tested; a different number of panels changes the balance
+  between parallelism and data movement.
+  \item The absolute times of this session are higher than those of Assignment~3; the comparisons are made only
+  within the session.
+  \item Only strong scaling was studied; weak scaling was not.
+\end{itemize}
+
+% =================================================
+\chapter{Conclusions}
+% =================================================
+
+Within the tested implementation and a single machine:
+\begin{itemize}
+  \item A block-panel distributed multiplication with Dask is correct and bit-identical to the sequential method, and
+  with one worker it costs about the same as the sequential version.
+  \item Strong scaling is poor: the best speedup over one worker was 2.2 ($n = 2048$, 6 workers) and 1.9
+  ($n = 4096$, 4 workers), and more workers made it slower.
+  \item The main limit was not the network but the shared hardware: the same tasks needed 2.3--2.7 times more kernel time
+  with six workers on one laptop. Distribution and collection by the client added 5--44\% of the time.
+  \item On one machine, the distributed version is 1.5--1.75 times slower than shared-memory threads with the same cores.
+  \item Data movement and total memory grow with the number of workers (up to 1.1~GiB exchanged and five times the
+  memory with 12 workers for $n = 4096$); the relative cost of distribution is smaller for larger matrices.
+\end{itemize}
+Distribution pays off when a problem needs more memory or cores than one machine has. Testing this would require
+several machines connected by a network, which is the main open question of this study.
+
+% =================================================
+\chapter*{AI Usage Statement}
+\addcontentsline{toc}{chapter}{AI Usage Statement}
+% =================================================
+
+In accordance with the course policy, a generative AI assistant was used to support the planning of the experiment,
+the development and debugging of the code and scripts, and the language revision of this report. All the measurements
+were executed on the author's computer, and the author checked the code, the results and the references and is
+responsible for the conclusions.
+
+% =================================================
+\chapter*{Reproducibility Materials}
+\addcontentsline{toc}{chapter}{Reproducibility Materials}
+% =================================================
+
+All materials are in the folder \texttt{assignment4} of the repository
+\url{https://github.com/Claudia1771/bigdata-matrix-multiplication}:
+\begin{itemize}
+  \item \texttt{src/panel\_kernel.c}: the compiled kernel used by the tasks.
+  \item \texttt{scripts/dist\_matmul.py}: partitioning, Dask tasks and phase measurement; \texttt{common.py},
+  \texttt{verify.py}, \texttt{run\_experiment.py} and \texttt{analyze.py}.
+  \item \texttt{config.json}: sizes, workers, panels, block, baselines, repetitions, order seed.
+  \item \texttt{results/}: correctness tests, raw measurements, run conditions, summaries and figures.
+  \item \texttt{README.md}: build and run commands; the inputs are generated by
+  \texttt{assignment2/scripts/generate\_inputs.py}.
+\end{itemize}
+
+% =================================================
+% REFERENCES
+% =================================================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{References}
+
+\bibitem{a3} C.~Álvarez González, ``Parallel matrix multiplication,'' Big Data, Individual Assignment~3, Univ. Las
+Palmas de Gran Canaria, Nov.~2026. [Online]. Available: \url{https://github.com/Claudia1771/bigdata-matrix-multiplication}
+
+\bibitem{rocklin2015} M.~Rocklin, ``Dask: Parallel computation with blocked algorithms and task scheduling,'' in
+\textit{Proc. 14th Python in Science Conf. (SciPy)}, 2015, pp.~126--132.
+
+\bibitem{zaharia2012} M.~Zaharia, M.~Chowdhury, T.~Das, A.~Dave, J.~Ma, M.~McCauley, M.~J. Franklin, S.~Shenker, and
+I.~Stoica, ``Resilient distributed datasets: A fault-tolerant abstraction for in-memory cluster computing,'' in
+\textit{Proc. 9th USENIX Symp. Networked Systems Design and Implementation (NSDI)}, 2012, pp.~15--28.
+
+\bibitem{vandegeijn1997} R.~A. van~de~Geijn and J.~Watts, ``SUMMA: Scalable universal matrix multiplication
+algorithm,'' \textit{Concurrency: Practice and Experience}, vol.~9, no.~4, pp.~255--274, 1997.
+
+\bibitem{amdahl1967} G.~M. Amdahl, ``Validity of the single processor approach to achieving large scale computing
+capabilities,'' in \textit{Proc. AFIPS Spring Joint Computer Conf.}, 1967, pp.~483--485.
+
+\bibitem{hoefler2015} T.~Hoefler and R.~Belli, ``Scientific benchmarking of parallel computing systems: Twelve ways to
+tell the masses when reporting performance results,'' in \textit{Proc. Int. Conf. High Performance Computing,
+Networking, Storage and Analysis (SC15)}, 2015, Art.~no.~73.
+
+\end{thebibliography}
+
+\end{document}
